@@ -83,7 +83,7 @@ class PolicyNode(Node):
         if self.enable_rc and self.bench_imu:
             raise ValueError('RC override requires measured IMU observations')
         self.mask_timeout = self.declare_parameter('mask_timeout_s', 0.15).value
-        self.imu_timeout = self.declare_parameter('imu_timeout_s', 0.05).value
+        self.imu_timeout = self.declare_parameter('imu_timeout_s', 0.15).value
         if any(not math.isfinite(value) or value <= 0
                for value in (self.mask_timeout, self.imu_timeout)):
             raise ValueError('Observation timeouts must be finite and positive')

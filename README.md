@@ -104,6 +104,7 @@ stateDiagram-v2
     state "ready" as READY
     state "waiting_for_action" as WAIT
     state "active" as ACTIVE
+    state "hover_hold" as HOVER
     state "restart_required" as RESTART
 
     [*] --> DISARM
@@ -114,7 +115,9 @@ stateDiagram-v2
     WAIT --> DISARM: OVERRIDE OFF · DISARM · ANGLE 해제
     ACTIVE --> DISARM: OVERRIDE OFF · DISARM · ANGLE 해제
     WAIT --> RESTART: 인계 시간 초과 · failsafe · MSP 손실
-    ACTIVE --> RESTART: 액션 만료 · failsafe · MSP 손실
+    ACTIVE --> HOVER: 액션 갱신 만료 · 호버 대체 활성 · 정상 FC 및 수신기
+    ACTIVE --> RESTART: 호버 대체를 쓸 수 없는 만료 · failsafe · MSP 손실
+    HOVER --> RESTART: OVERRIDE OFF · DISARM · ANGLE 해제 · 수신기 이상 · MSP 손실
     RESTART --> [*]: 수동 복귀 · 지상 DISARM 확인 후 런치 재시작
 ```
 
@@ -123,22 +126,26 @@ stateDiagram-v2
 | `waiting_for_disarm` | DISARM, OVERRIDE OFF, failsafe 해제를 확인한다. |
 | `ready` | 조종기가 제어한다. ARM·ANGLE에서 조종기가 OVERRIDE를 켜면 새 세션을 연다. |
 | `waiting_for_action` | 정책이 G1부터 시작한다. 첫 유효 액션을 최대 250 ms 기다린다. |
-| `active` | 현재 세션의 유효 액션을 FC로 전달한다. 액션 유효기간은 50 ms다. |
+| `active` | 현재 세션의 액션을 FC로 전달한다. 개별 액션 유효기간은 50 ms이며, RC 갱신 시한은 마지막 정책 명령 송신 기준 150 ms다. |
+| `hover_hold` | 활성 세션의 RC 명령 갱신이 `betaflight.rc_update_timeout_s`(기본 0.15초)를 넘기면 롤·피치·요 1500 µs와 설정한 스로틀을 보낸다. 조종기가 OVERRIDE를 내리면 수동으로 복귀한다. |
 | `restart_required` | 정책 RC 송신을 중단한다. 조종기로 수동 복귀 후 지상에서 재시작한다. |
 
 상태와 세션 ID는 `/adr/telemetry/fc_status`의 `rc_state`, `rc_session`에서 확인한다. HUD 테두리는 `DISARM` 회색, `ARM` 주황색, `AUTO` 초록색, `NO STATUS` 빨간색이다. 정책 RC 사용 중에는 `active`일 때 `AUTO`이며, 텔레메트리 모드에서는 ARM과 MSP OVERRIDE가 함께 활성일 때 `AUTO`로 표시한다. MSP가 끊기거나 FC 상태가 0.5초 이상 갱신되지 않으면 `NO STATUS`를 표시한다.
 
 Betaflight 4.4.3에서는 입력이나 UART가 끊기면 FC가 기존 MSP 스틱값을 유지할 수 있다. OVERRIDE를 OFF로 돌려 수동 복귀한다. MSP RC 입력 만료를 지원하는 펌웨어는 링크 손실 시 마지막 프레임이 만료되면 수신기로 복귀한다. 첫 인계와 수동 복귀 확인은 프롭을 제거한 벤치에서 진행한다. [4.4.3 OVERRIDE 처리](https://github.com/betaflight/betaflight/blob/4.4.3/src/main/rx/msp_override.c#L27-L38) · [Betaflight MSP OVERRIDE 안내](https://betaflight.com/docs/wiki/guides/current/MSP-Companion-Computer-Control)
 
+호버 대체 명령은 `real.yaml`의 `betaflight.hover_throttle_us`로 설정한다. 실기체 프로필은 `1200` µs를 사용한다. `0`으로 지정하면 비활성이다. 이 명령은 ANGLE 모드에서 수평 자세와 고정 스로틀을 요청한다. 정책 명령이 한 번 이상 전달되고 ARM·ANGLE·OVERRIDE가 유지되며 FC가 failsafe와 수신기 이상이 없다고 보고할 때만 전송한다. 4.4.3에는 한 번 쓰고, MSP 입력 만료를 지원하는 펌웨어에는 100 ms 간격으로 갱신한다. 호버 대체로 진입한 세션은 조종기로 수동 복귀하고 지상에서 런치를 재시작한다.
+
 ### HUD 제어 상태 4줄
 
-우상단 FC 연결·자세 표시 아래에 RC 상태, 정책 상태, 마스크 나이, IMU 나이가 차례로 표시된다. 정책 상태를 한 번 이상 받은 뒤 이 영역이 나타난다.
+우상단 FC 연결·자세 표시 아래에 RC 상태, 정책 상태, 마스크 나이, IMU 나이가 차례로 표시된다. 정책 상태를 한 번 이상 받거나 FC의 RC 상태가 `hover_hold`이면 이 영역이 나타난다.
 
 **첫째 줄 · RC 인계 상태**는 `/adr/telemetry/fc_status`의 `rc_state`를 사용한다.
 
 | HUD | 상태 값 | 색상 | 의미 |
 | --- | --- | --- | --- |
 | `RC ACTIVE` | `active` | 초록 | 유효한 정책 액션을 받아 FC로 RC 명령을 보내는 중이다. |
+| `HOVER HOLD` | `hover_hold` | 빨강 | 정책 갱신이 만료돼 수평 자세와 지정 스로틀을 보냈다. 조종기에서 OVERRIDE를 OFF로 내려 수동 복귀한다. |
 | `RC READY` | `ready` | 주황 | 수동 제어 상태에서 인계 가능 조건을 충족했다. ARM 상태에서 ANGLE이 켜져 있고 OVERRIDE를 올리면 인계를 시작한다. |
 | `RC WAIT ACTION` | `waiting_for_action` | 주황 | 인계 세션을 열었고 첫 유효 정책 액션을 최대 250 ms 기다린다. |
 | `RC WAIT DISARM` | `waiting_for_disarm` | 주황 | DISARM, OVERRIDE OFF, failsafe 해제를 함께 기다린다. 이미 디스암이어도 AUX4에 설정한 OVERRIDE가 켜져 있으면 이 상태에 머무른다. |
@@ -178,6 +185,7 @@ Betaflight 4.4.3에서는 입력이나 UART가 끊기면 FC가 기존 MSP 스틱
 
 - IMU와 자세 조회는 MSP로 묶어 **100 Hz**를 목표로 한다. 같은 조회에 조종 채널 **25 Hz**, 배터리 **2 Hz**를 추가한다. `betaflight.rc_hz: 0.0`은 RC 조회를 끈다.
 - IMU 자세는 ENU 월드 기준의 FLU 쿼터니언, 각속도는 rad/s, 가속도는 기체 FLU 기준 m/s²다. 기본 가속도 스케일은 **512 LSB/g**다. 수평 정지에서 첫 raw 샘플의 Z가 약 +512 LSB, 발행된 IMU의 Z가 약 +9.81 m/s²인지 확인한다.
+- 각속도는 MSP gyro 값을 `betaflight.gyro_lsb_per_dps`로 나눈 뒤 rad/s로 변환한다. 기본값 `16.384`는 ICM42688P의 ±2000°/s 범위에 해당한다.
 - IMU 타임스탬프는 Jetson의 응답 수신 시각이다. yaw는 FC 헤딩을 기준으로 한다.
 - HUD 우상단에 MSP 연결과 롤·피치·요, 좌상단에 비행 상태, 하단에 배터리 전압과 추정 잔량을 표시한다. 잔량은 FC 전류계와 용량 설정으로 추정하고, 해당 정보가 없으면 FC의 셀 전압 범위를 사용한다.
 - HUD의 기본 배터리 입력은 ROS `sensor_msgs/BatteryState`다. PX4 DDS를 쓰는 구성은 `px4_msgs`를 준비하고 `viz.battery_source: px4`를 지정한다.
@@ -201,7 +209,7 @@ ros2 launch adr_bringup real.launch.py policy_bundle:=b6p53M \
   policy_engine_dir:="$engine_dir" policy_rc:=false
 ```
 
-- 관측의 기본 유효기간은 마스크 **150 ms**, IMU **50 ms**다. IMU 유효기간은 [real.yaml](src/adr_bringup/config/real.yaml)의 `control.imu_timeout_s`에 초 단위로 지정한다. 입력이 만료되면 정책 액션 발행을 멈춘다. 실측 IMU로 추론하던 중 입력이 만료되면 노드를 재시작한다.
+- 마스크와 IMU의 기본 유효기간은 각각 **150 ms**다. IMU 유효기간은 [real.yaml](src/adr_bringup/config/real.yaml)의 `control.imu_timeout_s`에 초 단위로 지정한다. 입력이 만료되면 정책 액션 발행을 멈춘다. 실측 IMU로 추론하던 중 입력이 만료되면 노드를 재시작한다.
 - 출력은 `throttle, roll, pitch, yaw rate` 순서의 정규화 액션 네 개다. `policy_rc:=true`에서 인계가 성립하면 세션 ID와 단조 시계 타임스탬프가 붙은 액션을 Betaflight 브리지로 보낸다.
 
 ### 5.4 주요 토픽

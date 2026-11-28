@@ -7,6 +7,9 @@ import struct
 import time
 
 
+DEFAULT_GYRO_LSB_PER_DPS = 16.384
+
+
 class Command(IntEnum):
     FC_VARIANT = 2
     FC_VERSION = 3
@@ -157,12 +160,13 @@ class ImuSample:
     orientation: tuple[float, float, float, float]
 
 
-def decode_imu(raw, attitude):
+def decode_imu(raw, attitude, *, gyro_lsb_per_dps=DEFAULT_GYRO_LSB_PER_DPS):
     if len(raw) != 18 or len(attitude) != 6:
         raise ValueError('Invalid Betaflight RAW_IMU or ATTITUDE reply length')
     ax, ay, az, gx, gy, gz = struct.unpack_from('<6h', raw)
     roll, pitch, heading = struct.unpack('<3h', attitude)
-    angular_velocity = tuple(math.radians(value) for value in (gx, gy, gz))
+    # Betaflight 4.4.3 returns filtered gyro values in sensor counts.
+    angular_velocity = tuple(math.radians(value / gyro_lsb_per_dps) for value in (gx, gy, gz))
 
     # MSP uses body FLU and clockwise heading. ROS ENU yaw increases counterclockwise from east.
     h_roll = math.radians(roll / 10) / 2

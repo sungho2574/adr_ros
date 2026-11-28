@@ -112,17 +112,19 @@ def render(frame, mask, battery, flight, max_width, control=None):
         degrees = f'{value:+.1f} deg' if value is not None else '--'
         draw(f'{axis.upper()}  {degrees}', top + index * line_height, align='right', size=0.60)
 
-    if control is not None:
-        rc_state = flight.get('rc_state')
+    rc_state = flight.get('rc_state')
+    if control is not None or rc_state == 'hover_hold':
+        control = control or {}
         rc_label = {
             'active': 'RC ACTIVE', 'disabled': 'RC OFF',
+            'hover_hold': 'HOVER HOLD',
             'restart_required': 'RESTART REQUIRED',
             'waiting_for_action': 'RC WAIT ACTION',
             'waiting_for_disarm': 'RC WAIT DISARM',
             'ready': 'RC READY', 'unavailable': 'RC UNAVAILABLE',
         }.get(rc_state, 'RC NO STATUS')
         rc_color = {
-            'active': GREEN, 'restart_required': RED,
+            'active': GREEN, 'hover_hold': RED, 'restart_required': RED,
             'ready': ORANGE, 'waiting_for_action': ORANGE, 'waiting_for_disarm': ORANGE,
         }.get(rc_state, GRAY)
         policy_state = control.get('state')

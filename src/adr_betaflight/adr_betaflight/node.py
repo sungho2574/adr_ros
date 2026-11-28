@@ -12,8 +12,9 @@ import serial
 from sensor_msgs.msg import BatteryState, Imu
 from std_msgs.msg import String
 
-from .msp import (Client, Command, RejectedCommand, check_override_config, decode_battery,
-                  decode_battery_config, decode_fc_version, decode_flight_mode, decode_imu, decode_rc)
+from .msp import (DEFAULT_GYRO_LSB_PER_DPS, Client, Command, RejectedCommand, check_override_config,
+                  decode_battery, decode_battery_config, decode_fc_version, decode_flight_mode,
+                  decode_imu, decode_rc)
 from .override import Override
 
 STANDARD_GRAVITY = 9.80665
@@ -40,14 +41,17 @@ class MspTelemetry(Node):
         battery_hz = self.declare_parameter('battery_hz', 2.0).value
         rc_hz = self.declare_parameter('rc_hz', 25.0).value
         acc_lsb_per_g = self.declare_parameter('acc_lsb_per_g', 512.0).value
+        self.gyro_lsb_per_dps = self.declare_parameter('gyro_lsb_per_dps', DEFAULT_GYRO_LSB_PER_DPS).value
         self.timeout = self.declare_parameter('response_timeout_s', 0.025).value
         self.frame_id = self.declare_parameter('frame_id', 'base_link').value
         self.enable_rc = self.declare_parameter('enable_rc', False).value
+        hover_throttle_us = self.declare_parameter('hover_throttle_us', 0).value
+        rc_update_timeout_s = self.declare_parameter('rc_update_timeout_s', 0.15).value
         if not self.device or self.baud <= 0:
             raise ValueError('Set port to the Jetson UART device and baud to the Betaflight MSP speed')
         if any(not math.isfinite(value) or value <= 0
-               for value in (imu_hz, battery_hz, acc_lsb_per_g, self.timeout)):
-            raise ValueError('MSP rates, accelerometer scale and timeout must be finite and positive')
+               for value in (imu_hz, battery_hz, acc_lsb_per_g, self.gyro_lsb_per_dps, self.timeout)):
+            raise ValueError('MSP rates, IMU scales and response timeout must be finite and positive')
         if battery_hz > imu_hz:
             raise ValueError('battery_hz must not exceed imu_hz')
         if not 0 <= rc_hz <= imu_hz:
@@ -61,7 +65,7 @@ class MspTelemetry(Node):
         self.battery_config = None
         self.box_ids = None
         self.rc_available = False
-        self.override = Override()
+        self.override = Override(hover_throttle_us, rc_update_timeout_s=rc_update_timeout_s)
         self.next_battery = self.next_status = self.retry_at = 0.0
         self.next_rc = 0.0
         self.first_imu = True
@@ -112,7 +116,7 @@ class MspTelemetry(Node):
             else:
                 self.rc_available = True
                 if not self.client.rc_frame_expiry:
-                    self.get_logger().info('MSP RC enabled with pilot takeover on link or input loss')
+                    self.get_logger().info('Legacy MSP RC enabled. Switch MSP OVERRIDE OFF for manual control.')
         self.next_battery = self.next_status = self.next_rc = 0.0
         self.first_imu = True
         self.get_logger().info('Betaflight MSP connected')
@@ -140,7 +144,9 @@ class MspTelemetry(Node):
                 commands.append(Command.RC)
             replies = dict(zip(commands, self.client.read_batch(*commands)))
             stamp = self.get_clock().now().to_msg()
-            self.publish_imu(decode_imu(replies[Command.RAW_IMU], replies[Command.ATTITUDE]), stamp)
+            imu = decode_imu(replies[Command.RAW_IMU], replies[Command.ATTITUDE],
+                             gyro_lsb_per_dps=self.gyro_lsb_per_dps)
+            self.publish_imu(imu, stamp)
             mode = None
             if Command.STATUS in replies:
                 try:
@@ -156,8 +162,13 @@ class MspTelemetry(Node):
             if poll_status or arming_changed or previous_rc != self.override.state:
                 self.next_status = now + 0.1
                 self.publish_fc_status(True, mode)
-            if previous_rc != self.override.state and self.override.state == 'restart_required':
-                self.get_logger().error('Policy RC stopped. Return to manual and restart on the ground.')
+            if previous_rc != self.override.state:
+                if self.override.state == 'hover_hold':
+                    self.get_logger().warn(
+                        f'Hover hold sent at {self.override.hover_channels[2]} us. '
+                        'Switch MSP OVERRIDE OFF for manual control.')
+                elif self.override.state == 'restart_required':
+                    self.get_logger().error('Policy RC stopped. Return to manual and restart on the ground.')
             if poll_rc:
                 self.next_rc += self.rc_period
                 if self.next_rc <= now:
@@ -263,7 +274,7 @@ def main(args=None):
         pass
     finally:
         if node is not None:
-            if node.rc_available and node.override.session is not None:
+            if node.rc_available and (node.override.session is not None or node.override.state == 'hover_hold'):
                 try:
                     node.client.release_rc()
                 except LINK_ERRORS as exc:

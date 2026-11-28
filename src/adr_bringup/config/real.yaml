@@ -30,11 +30,14 @@ betaflight:
   rc_hz: 25.0
   battery_hz: 2.0
   acc_lsb_per_g: 512.0   # Matches deploy. Confirm against the FC's stationary raw acceleration.
+  gyro_lsb_per_dps: 16.384  # ICM42688P at +/-2000 deg/s.
   response_timeout_s: 0.100
+  rc_update_timeout_s: 0.15
+  hover_throttle_us: 1200  # Fixed throttle for RC fallback; 0 disables it.
   frame_id: base_link
 
 control:
-  imu_timeout_s: 0.05
+  imu_timeout_s: 0.15
 
 viz:
   fps: 30.0

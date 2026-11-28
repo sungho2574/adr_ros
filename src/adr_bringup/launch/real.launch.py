@@ -47,7 +47,7 @@ def setup(context):
     policy = []
     if bundle:
         control_config = config.get('control', config.get('policy', {}))
-        imu_timeout_s = float(control_config.get('imu_timeout_s', 0.05))
+        imu_timeout_s = float(control_config.get('imu_timeout_s', 0.15))
         policy = [Node(
             package='adr_control', executable='policy_node', output='screen',
             parameters=[{'bundle_dir': ParameterValue(bundle, value_type=str),
