@@ -20,6 +20,7 @@ __pycache__/
 *.plan
 *.engine
 !/src/adr_control/policies/b6p53M/*.plan
+!/src/adr_control/policies/b16M/*.plan
 !/src/adr_perception/configs/gatenet_240x320_fp16.plan
 
 

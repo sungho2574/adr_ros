@@ -17,6 +17,10 @@ from adr_bringup.real_vision import enable_auto_exposure, vision_nodes
 from adr_bringup.streaming import streaming_actions
 
 
+DEFAULT_POLICY_BUNDLE = 'b16M'
+BUILTIN_POLICY_BUNDLES = (DEFAULT_POLICY_BUNDLE, 'b6p53M')
+
+
 def setup(context):
     root = workspace_root()
     config_path = Path(LaunchConfiguration('config').perform(context)).expanduser().resolve()
@@ -31,8 +35,10 @@ def setup(context):
     policy_rc = LaunchConfiguration('policy_rc').perform(context) == 'true'
     if policy_rc and (not msp or bench_imu):
         raise ValueError('policy_rc requires MSP telemetry and measured IMU (policy_bench_imu:=false)')
-    if bundle == 'b6p53M' or (not bundle and (policy_rc or bench_imu)):
-        bundle = str(Path(get_package_share_directory('adr_control')) / 'policies/b6p53M')
+    if not bundle and (policy_rc or bench_imu):
+        bundle = DEFAULT_POLICY_BUNDLE
+    if bundle in BUILTIN_POLICY_BUNDLES:
+        bundle = str(Path(get_package_share_directory('adr_control')) / 'policies' / bundle)
     telemetry = []
     if msp:
         msp_port = LaunchConfiguration('msp_port').perform(context)
@@ -85,8 +91,8 @@ def generate_launch_description():
         DeclareLaunchArgument('policy_engine_dir', default_value='',
                               description='Directory with TensorRT encoder.plan and step.plan'),
         DeclareLaunchArgument('policy_bundle', default_value='',
-                              description='Use b6p53M or a deploy bundle directory. An empty value '
-                                          'uses b6p53M when policy RC or bench IMU is enabled'),
+                              description='Use b16M, b6p53M, or a deploy bundle directory. An empty value '
+                                          'uses b16M when policy RC or bench IMU is enabled'),
         DeclareLaunchArgument('policy_bench_imu', default_value='false', choices=['true', 'false'],
                               description='Use stationary IMU inputs while bench-testing the policy'),
         DeclareLaunchArgument(

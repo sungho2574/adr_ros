@@ -1,3 +1,5 @@
+from glob import glob
+
 from setuptools import setup
 
 package_name = 'adr_control'
@@ -12,6 +14,10 @@ setup(
         ('share/' + package_name + '/policies/b6p53M', [
             'policies/b6p53M/encoder.plan', 'policies/b6p53M/step.plan',
             'policies/b6p53M/policy_meta.json', 'policies/b6p53M/policy_weights.npz',
+        ]),
+        ('share/' + package_name + '/policies/b16M', [
+            'policies/b16M/policy_meta.json', 'policies/b16M/policy_weights.npz',
+            *sorted(glob('policies/b16M/*.plan')),
         ]),
     ],
     install_requires=['setuptools'],

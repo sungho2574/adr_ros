@@ -192,20 +192,21 @@ Betaflight 4.4.3에서는 입력이나 UART가 끊기면 FC가 기존 MSP 스틱
 
 ### 5.3 100 Hz 정책
 
-- GateNet과 `b6p53M` 정책의 기본 백엔드는 TensorRT다. 기본 정책 엔진은 번들과 함께 설치되고, `policy_backend:=torch`로 PyTorch를 선택할 수 있다.
+- 기본 정책은 **`b16M`**이다. `team44up` 트랙의 16,000,000 스텝 체크포인트에서 내보낸 가중치를 사용한다. `policy_bundle:=b6p53M`으로 6.53M 가중치를 선택할 수 있다.
+- 기본 정책 백엔드는 TensorRT다. `b16M`의 `encoder.plan`과 `step.plan`은 Jetson에서 생성한다. 엔진 생성 전 PyTorch로 추론을 확인하려면 `policy_backend:=torch`를 지정한다.
 - 엔진과 모델 파일은 Git LFS로 관리한다. 빌드 전 이 저장소에서 `git lfs install`과 `git lfs pull`을 실행한다.
-- 다른 Jetson 환경에서 정책 엔진을 다시 빌드할 때는 아래 명령을 쓴다. 내보내기에는 PyTorch와 ONNX가 필요하며, 엔진 실행에는 TensorRT와 PyCUDA가 필요하다.
+- Jetson에서 `b16M`용 정책 엔진을 빌드하려면 아래 명령을 쓴다. 내보내기에는 PyTorch와 ONNX가 필요하며, 엔진 실행에는 TensorRT와 PyCUDA가 필요하다.
 
 ```bash
 source /opt/ros/humble/setup.bash
 source install/setup.bash
-engine_dir="$PWD/.deps/policy-trt/b6p53M"
-python3 scripts/export_policy_trt.py src/adr_control/policies/b6p53M "$engine_dir"
+engine_dir="$PWD/.deps/policy-trt/b16M"
+python3 scripts/export_policy_trt.py src/adr_control/policies/b16M "$engine_dir"
 for name in encoder step; do
   /usr/src/tensorrt/bin/trtexec --onnx="$engine_dir/$name.onnx" \
     --saveEngine="$engine_dir/$name.plan" --noTF32 --skipInference || break
 done
-ros2 launch adr_bringup real.launch.py policy_bundle:=b6p53M \
+ros2 launch adr_bringup real.launch.py policy_bundle:=b16M \
   policy_engine_dir:="$engine_dir" policy_rc:=false
 ```
 
@@ -292,13 +293,15 @@ ros2 launch adr_bringup real.launch.py
 | `msp` | `true` | Betaflight 브리지 실행 |
 | `msp_port`, `msp_baud` | YAML 값 | 시리얼 장치와 baud 덮어쓰기 |
 | `policy_rc` | MSP 사용 및 실측 IMU 모드에서 `true` | 정책 RC 경로 활성화 |
-| `policy_bundle` | 정책 RC·벤치 IMU 실행 시 `b6p53M` | 내장 번들 또는 외부 번들의 절대 경로 |
+| `policy_bundle` | 정책 RC·벤치 IMU 실행 시 `b16M` | 내장 번들 또는 외부 번들의 절대 경로 |
+| `policy_backend` | `tensorrt` | 정책 추론 백엔드. `torch`로 PyTorch 선택 가능 |
+| `policy_engine_dir` | 번들 디렉터리 | 선택한 번들에서 생성한 TensorRT 엔진 경로 |
 | `policy_bench_imu` | `false` | 정지·수평 IMU를 넣어 추론 점검 |
 | `stream_url` | `local` | 로컬 MediaMTX, 외부 RTSP 송출 주소, 또는 빈 값으로 송출 끄기 |
 | `record`, `log_dir` | `true`, `flight_logs/` | 기록 여부와 로그 루트 |
 | `record_trigger` | `launch` | 실기체 런치에서 `px4_arm` 선택 가능 |
 
-실측 IMU로 **추론만** 보려면 `policy_bundle:=b6p53M policy_rc:=false`를 사용한다. 벤치 IMU로 테스트하려면 `policy_bench_imu:=true`를 사용한다. 별도 터미널에서 다음 중 필요한 항목을 확인한다.
+실측 IMU로 **추론만** 보려면 `policy_bundle:=b16M policy_rc:=false`를 사용한다. 벤치 IMU로 테스트하려면 `policy_bench_imu:=true`를 사용한다. 별도 터미널에서 다음 중 필요한 항목을 확인한다.
 
 ```bash
 ros2 topic hz /adr/telemetry/imu
