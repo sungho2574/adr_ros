@@ -113,7 +113,7 @@ def render(frame, mask, battery, flight, max_width, control=None):
         draw(f'{axis.upper()}  {degrees}', top + index * line_height, align='right', size=0.60)
 
     rc_state = flight.get('rc_state')
-    if control is not None or rc_state == 'hover_hold':
+    if control is not None or rc_state is not None:
         control = control or {}
         rc_label = {
             'active': 'RC ACTIVE', 'disabled': 'RC OFF',
