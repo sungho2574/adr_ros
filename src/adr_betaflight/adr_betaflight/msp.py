@@ -64,7 +64,7 @@ def extract_reply(buffer):
 
 
 class Client:
-    """Exchange one request at a time. The caller reopens the port after a timeout."""
+    """Exchange one request at a time with a bounded response wait."""
 
     def __init__(self, port, timeout):
         self.port = port

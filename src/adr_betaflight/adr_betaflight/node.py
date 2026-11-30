@@ -61,6 +61,7 @@ class MspTelemetry(Node):
         self.battery_period = 1 / battery_hz
         self.rc_period = 1 / rc_hz if rc_hz else None
         self.client = None
+        self.connected = False
         self.fc_version = None
         self.battery_config = None
         self.box_ids = None
@@ -84,11 +85,17 @@ class MspTelemetry(Node):
         self.get_logger().info(f'Polling {self.device} at {self.baud} baud')
 
     def connect(self):
-        port = serial.Serial(self.device, self.baud, timeout=0, write_timeout=self.timeout,
-                             exclusive=True)
-        self.client = Client(port, self.timeout)
-        port.reset_input_buffer()
-        if self.client.read(Command.FC_VARIANT) != b'BTFL':
+        if self.client is None:
+            port = serial.Serial(self.device, self.baud, timeout=0, write_timeout=self.timeout,
+                                 exclusive=True)
+            self.client = Client(port, self.timeout)
+            port.reset_input_buffer()
+        try:
+            variant = self.client.read(Command.FC_VARIANT)
+        except TimeoutError as exc:
+            self.warn(f'MSP link {self.device}: {exc}')
+            return
+        if variant != b'BTFL':
             raise ValueError('MSP device did not identify itself as Betaflight')
 
         self.fc_version = None
@@ -119,6 +126,7 @@ class MspTelemetry(Node):
                     self.get_logger().info('Legacy MSP RC enabled. Switch MSP OVERRIDE OFF for manual control.')
         self.next_battery = self.next_status = self.next_rc = 0.0
         self.first_imu = True
+        self.connected = True
         self.get_logger().info('Betaflight MSP connected')
 
     def receive_action(self, msg):
@@ -127,7 +135,7 @@ class MspTelemetry(Node):
     def tick(self):
         now = time.monotonic()
         try:
-            if self.client is None:
+            if not self.connected:
                 if now >= self.retry_at:
                     self.connect()
                 return
@@ -188,10 +196,11 @@ class MspTelemetry(Node):
                 else:
                     self.publish_battery(sample, stamp)
         except LINK_ERRORS as exc:
+            was_connected = self.connected
             self.override.link_lost()
             self.disconnect()
             self.publish_fc_status(False)
-            self.retry_at = time.monotonic() + 1.0
+            self.retry_at = time.monotonic() + 1.0 if was_connected else 0.0
             self.warn(f'MSP link {self.device}: {exc}')
 
     def publish_fc_status(self, connected, mode=None):
@@ -256,6 +265,7 @@ class MspTelemetry(Node):
 
     def disconnect(self):
         client, self.client = self.client, None
+        self.connected = False
         self.rc_available = False
         if client is not None:
             try:
