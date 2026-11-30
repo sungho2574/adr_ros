@@ -37,6 +37,10 @@ def setup(context):
         raise ValueError('policy_rc requires MSP telemetry and measured IMU (policy_bench_imu:=false)')
     if not bundle and (policy_rc or bench_imu):
         bundle = DEFAULT_POLICY_BUNDLE
+    backend = LaunchConfiguration('policy_backend').perform(context)
+    engine_dir = LaunchConfiguration('policy_engine_dir').perform(context)
+    if not engine_dir and backend == 'tensorrt' and bundle == DEFAULT_POLICY_BUNDLE:
+        engine_dir = str(root / '.deps' / 'policy-trt' / DEFAULT_POLICY_BUNDLE)
     if bundle in BUILTIN_POLICY_BUNDLES:
         bundle = str(Path(get_package_share_directory('adr_control')) / 'policies' / bundle)
     telemetry = []
@@ -57,8 +61,8 @@ def setup(context):
         policy = [Node(
             package='adr_control', executable='policy_node', output='screen',
             parameters=[{'bundle_dir': ParameterValue(bundle, value_type=str),
-                         'backend': LaunchConfiguration('policy_backend'),
-                         'engine_dir': ParameterValue(LaunchConfiguration('policy_engine_dir'), value_type=str),
+                         'backend': backend,
+                         'engine_dir': ParameterValue(engine_dir, value_type=str),
                          'bench_imu': bench_imu, 'enable_rc': policy_rc,
                          'imu_timeout_s': imu_timeout_s}])]
     handlers = [RegisterEventHandler(OnProcessExit(
@@ -90,7 +94,7 @@ def generate_launch_description():
                               description='Policy inference backend'),
         DeclareLaunchArgument('policy_engine_dir', default_value='',
                               description='Directory with TensorRT encoder.plan and step.plan'),
-        DeclareLaunchArgument('policy_bundle', default_value='',
+        DeclareLaunchArgument('policy_bundle', default_value=DEFAULT_POLICY_BUNDLE,
                               description='Use b16M, b6p53M, or a deploy bundle directory. An empty value '
                                           'uses b16M when policy RC or bench IMU is enabled'),
         DeclareLaunchArgument('policy_bench_imu', default_value='false', choices=['true', 'false'],

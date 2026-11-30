@@ -193,7 +193,7 @@ Betaflight 4.4.3에서는 입력이나 UART가 끊기면 FC가 기존 MSP 스틱
 ### 5.3 100 Hz 정책
 
 - 기본 정책은 **`b16M`**이다. `team44up` 트랙의 16,000,000 스텝 체크포인트에서 내보낸 가중치를 사용한다. `policy_bundle:=b6p53M`으로 6.53M 가중치를 선택할 수 있다.
-- 기본 정책 백엔드는 TensorRT다. `b16M`의 `encoder.plan`과 `step.plan`은 Jetson에서 생성한다. 엔진 생성 전 PyTorch로 추론을 확인하려면 `policy_backend:=torch`를 지정한다.
+- 기본 정책 백엔드는 TensorRT다. `b16M`의 `encoder.plan`과 `step.plan`은 Jetson에서 생성한다. 기본 런치는 워크스페이스의 `.deps/policy-trt/b16M`에서 두 엔진을 찾는다. 엔진 생성 전 PyTorch로 추론을 확인하려면 `policy_backend:=torch`를 지정한다.
 - 엔진과 모델 파일은 Git LFS로 관리한다. 빌드 전 이 저장소에서 `git lfs install`과 `git lfs pull`을 실행한다.
 - Jetson에서 `b16M`용 정책 엔진을 빌드하려면 아래 명령을 쓴다. 내보내기에는 PyTorch와 ONNX가 필요하며, 엔진 실행에는 TensorRT와 PyCUDA가 필요하다.
 
@@ -206,8 +206,7 @@ for name in encoder step; do
   /usr/src/tensorrt/bin/trtexec --onnx="$engine_dir/$name.onnx" \
     --saveEngine="$engine_dir/$name.plan" --noTF32 --skipInference || break
 done
-ros2 launch adr_bringup real.launch.py policy_bundle:=b16M \
-  policy_engine_dir:="$engine_dir" policy_rc:=false
+ros2 launch adr_bringup real.launch.py policy_rc:=false
 ```
 
 - 마스크와 IMU의 기본 유효기간은 각각 **150 ms**다. IMU 유효기간은 [real.yaml](src/adr_bringup/config/real.yaml)의 `control.imu_timeout_s`에 초 단위로 지정한다. 입력이 만료되면 정책 액션 발행을 멈춘다. 실측 IMU로 추론하던 중 입력이 만료되면 노드를 재시작한다.
