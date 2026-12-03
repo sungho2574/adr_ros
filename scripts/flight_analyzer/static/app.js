@@ -613,7 +613,7 @@ const hasVideo = () => !!(videoData() && videoData().t.length);
 const videoOn = () => layout === "split" && hasVideo();
 const timelineOn = () => layout === "split" && (hasVideo() || sceneReady);
 
-async function updateScene() {
+async function updateScene(frame) {
   const record = rec;
   const status = $("scene-status");
   if (layout !== "split") return;
@@ -621,9 +621,11 @@ async function updateScene() {
     status.textContent = "기록을 선택하세요.";
     return;
   }
-  const hasPosition = Object.keys(record.topics).some((topic) =>
+  const hasLocal = Object.keys(record.topics).some((topic) =>
     /^\/fmu\/out\/vehicle_local_position(?:_v\d+)?$/.test(topic) ||
     topic === "/pl/target_pose_world" || topic === "/pl/sim/marker_pose");
+  const hasPosition = hasLocal || !!record.policy_track
+    || record.topics[CONTROL]?.fields.gate_position_m_0?.some(Number.isFinite);
   $("scene-pane").hidden = !hasPosition;
   if (!hasPosition) return;
   if (!scene) status.textContent = "3D 화면을 여는 중…";
@@ -637,20 +639,30 @@ async function updateScene() {
     return;
   }
   if (record !== rec || layout !== "split") return;
-  if (sceneRecord !== record) {
-    const data = scene.load(record.topics);
+  if (sceneRecord !== record || frame) {
+    const data = scene.load(record.topics, frame, record.policy_track);
     sceneRecord = record;
-    const hasDrone = data.drone.some((row) => row.length > 1);
-    const hasEstimate = data.estimate.some((row) => row.length > 1);
+    const gate = data.frame === "gate";
+    const hasDrone = gate ? data.hasPosition : data.drone.some((row) => row.length > 1);
+    const hasEstimate = !gate && data.estimate.some((row) => row.length > 1);
+    $("scene-frame-select").hidden = !(hasLocal && data.hasGate);
+    $("scene-frame").value = data.frame;
+    $("scene-frame").options[0].textContent = data.hasMap ? "레이싱 트랙" : "게이트 기준";
+    $("scene-legend").hidden = gate;
+    $("scene-gate-legend").hidden = !gate;
+    $("scene-map-note").hidden = !data.hasMap;
+    $("scene-gate-local-note").hidden = data.hasMap;
+    $("scene-center").options[0].textContent = gate && data.hasMap ? "트랙 중심" : "원점";
     $("scene-center").options[1].disabled = !hasDrone;
-    $("scene-truth").hidden = !data.truth.some((row) => row.length > 1);
+    $("scene-truth").hidden = gate || !data.truth.some((row) => row.length > 1);
     sceneReady = hasDrone || hasEstimate || !$("scene-truth").hidden;
     const originNotes = {
       nearArm: "원점은 ARM 전환에 가장 가까운 유효 드론 위치입니다.",
       first: "ARM 전환이 기록되지 않아 첫 유효 드론 위치를 원점으로 표시합니다.",
       local: "드론 위치가 없어 PX4 로컬 원점을 사용합니다.",
     };
-    status.textContent = !sceneReady ? "이 기록에는 표시할 위치 데이터가 없습니다."
+    status.textContent = gate ? (hasDrone ? "" : "이 기록에는 정책 위치 샘플이 없습니다.")
+      : !sceneReady ? "이 기록에는 표시할 위치 데이터가 없습니다."
       : [originNotes[data.originSource], data.hasTruth && $("scene-truth").hidden
         ? "실제 마커를 표시하려면 PX4와 Gazebo의 공통 위치 샘플이 필요합니다."
         : ""].filter(Boolean).join(" ");
@@ -667,7 +679,16 @@ function showAt(t) {
 
 function updateSceneTime() {
   if (layout !== "split" || !scene || sceneRecord !== rec) return;
-  scene.setTime(displayTime, sceneCenter);
+  const gate = scene.setTime(displayTime, sceneCenter);
+  if (gate) {
+    const { segment, row } = gate;
+    const first = segment.rows[0][0];
+    const position = row ? `게이트 기준 X ${row[1].toFixed(2)} · Y ${row[2].toFixed(2)} · Z ${row[3].toFixed(2)} m · ${row[0].toFixed(2)} s`
+      : displayTime < first ? `첫 샘플 ${first.toFixed(2)} s` : "이 시각에 표시할 위치 샘플 없음";
+    const status = $("scene-status");
+    const label = `게이트 ${segment.gate + 1} · ${segment.rows.length}개 샘플 · ${position}`;
+    if (status.textContent !== label) status.textContent = label;
+  }
   if (!hasVideo()) $("v-info").textContent = `t = ${displayTime.toFixed(2)} s`;
 }
 
@@ -843,6 +864,7 @@ function bind() {
     vmode = b.dataset.m; saveLS("pl_analyzer.vmode", vmode); applyLayout();
   });
   $("scene-center").value = sceneCenter;
+  $("scene-frame").onchange = (event) => updateScene(event.target.value);
   $("scene-center").onchange = () => {
     sceneCenter = $("scene-center").value;
     saveLS("pl_analyzer.scene_center", sceneCenter);

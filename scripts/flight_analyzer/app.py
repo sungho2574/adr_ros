@@ -18,6 +18,7 @@ import bag_reader
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_LOG_ROOT = HERE.parents[1] / "flight_logs"
+DEFAULT_POLICY_META = HERE.parents[1] / "src/adr_control/policies/b16M/policy_meta.json"
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 state = {"root": None}
@@ -267,6 +268,17 @@ def record():
             payload["real_yaml"] = config.read_text(encoding="utf-8")
         except (OSError, UnicodeError):
             pass
+    if "/adr/control/status" in data["topics"]:
+        meta = config.with_name("policy_meta.json")
+        if not meta.exists():
+            meta = DEFAULT_POLICY_META
+        if meta.resolve().parent == meta.parent:
+            try:
+                policy_meta = json.loads(meta.read_text(encoding="utf-8"))
+                if isinstance(policy_meta, dict) and "track" in policy_meta:
+                    payload["policy_track"] = policy_meta["track"]
+            except (OSError, UnicodeError, ValueError):
+                pass
     return jsonify(payload)
 
 

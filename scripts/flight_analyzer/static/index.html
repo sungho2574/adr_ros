@@ -60,6 +60,12 @@
         </div>
         <section id="scene-pane" aria-label="3D 비행 뷰">
           <div class="vp-head">
+            <label id="scene-frame-select" hidden>좌표계
+              <select id="scene-frame">
+                <option value="gate">게이트 기준</option>
+                <option value="local">PX4 로컬</option>
+              </select>
+            </label>
             <label>보기 중심
               <select id="scene-center">
                 <option value="origin">원점</option>
@@ -72,6 +78,11 @@
             <span class="scene-drone">◆ 드론</span>
             <span class="scene-estimate">● 추정 마커</span>
             <span id="scene-truth" class="scene-truth" hidden>□ 실제 마커</span>
+          </div>
+          <div id="scene-gate-legend" class="vp-head" hidden>
+            <span class="scene-estimate">● 정책 추정 위치</span>
+            <span id="scene-map-note" class="muted" hidden>게이트 프레임 · 트랙 ENU [m]</span>
+            <span id="scene-gate-local-note" class="muted">게이트 중심이 원점 · 격자 X=0 · X 빨강 / Y 초록 / Z 파랑</span>
           </div>
           <div id="scene-status" class="muted" role="status"></div>
         </section>
