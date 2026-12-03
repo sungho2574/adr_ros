@@ -72,8 +72,11 @@ function standardPanels() {
     panel("Policy timing", CONTROL,
       [["step_ms", "Inference"], ["mask_age_ms", "Mask age"], ["imu_age_ms", "IMU age"]], "[ms]"),
     panel("Policy gate index", CONTROL, [["gate_index", "Current gate"], ["next_gate_index", "Next gate"]], "Zero-based"),
-    panel("Policy gate position", CONTROL,
-      [["gate_position_m_0", "X"], ["gate_position_m_1", "Y"], ["gate_position_m_2", "Z"]], "Gate frame [m]"),
+    {
+      ...panel("Policy gate position", CONTROL,
+        [["gate_position_m_0", "X"], ["gate_position_m_1", "Y"], ["gate_position_m_2", "Z"]], "Gate frame [m]"),
+      showPoints: true,
+    },
     panel("Landing state", T, [["active", "Mode active"], ["target_lost", "Target lost"]], "0 / 1"),
     panel("ArUco detection", D, [["detected", "Marker detected"], ["pose_valid", "Pose valid"]], "0 / 1"),
     {
@@ -481,7 +484,7 @@ function makeChart(p, { data, specs, multiTopic }, el) {
       show: seriesShown(p, s),
       spanGaps: p.spanGaps ?? multiTopic,
       paths: s.step ? uPlot.paths.stepped({ align: 1 }) : undefined,
-      points: { show: false },
+      points: { show: p.showPoints ?? false },
       value: (u, v) => (v == null ? "—" : p.flags ? String(Math.round((v - add) / mul)) : fmtVal((v - add) / mul)),
     });
   });
@@ -610,6 +613,7 @@ function addCustom() {
 // ---------------------------------------------------------------- 화면 영상
 const videoData = () => rec?.video;
 const hasVideo = () => !!(videoData() && videoData().t.length);
+const timelineStart = () => videoData()?.t[0] ?? 0;
 const videoOn = () => layout === "split" && hasVideo();
 const timelineOn = () => layout === "split" && (hasVideo() || sceneReady);
 
@@ -782,7 +786,7 @@ function setPlaying(on) {
   V.playing = on && timelineOn();
   $("v-play").textContent = V.playing ? "❚❚" : "▶";
   if (V.playing) {
-    if (V.t >= rec.duration - 1e-3) V.t = 0;
+    if (V.t >= rec.duration - 1e-3) V.t = timelineStart();
     V.lastTs = performance.now();
     V.raf = requestAnimationFrame(tick);
   }
@@ -800,10 +804,11 @@ function tick(now) {
 
 function resetTimeline() {
   setPlaying(false);
-  displayTime = 0;
+  const start = timelineStart();
+  displayTime = start;
   sceneReady = false;
   $("scene-truth").hidden = true;
-  V.t = 0; V.shown = -1; V.want = -1;
+  V.t = start; V.shown = -1; V.want = -1;
   V.loading = false; V.request = null;
   clearFrame();
   $("v-info").textContent = "";
@@ -811,11 +816,11 @@ function resetTimeline() {
   $("v-export").disabled = !ok;
   $("v-export-id").value = ok ? currentId : "";
   $("v-seek").max = rec ? (rec.duration || 1) : 1;
-  $("v-seek").value = 0;
+  $("v-seek").value = start;
   $("v-empty").textContent = !rec ? "기록을 선택하세요"
-    : ok ? "" : "이 기록에는 compressed 영상이 없습니다";
+    : ok ? "" : "이 기록에는 HUD 영상 프레임이 없습니다";
   $("v-play").disabled = $("v-seek").disabled = !videoOn();
-  if (ok && layout === "split") showFrameAt(0);
+  if (ok && layout === "split") showFrameAt(start);
 }
 
 function applyLayout() {
